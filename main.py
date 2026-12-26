@@ -4728,9 +4728,20 @@ MD = [[0] * 16] + [
 NB = []
 for _i in range(16):
     _r, _c = divmod(_i, 4)
-    NB.append([(_r + dr) * 4 + _c + dc
+    NB.append([((_r + dr) * 4 + _c + dc,
+                4 * ((_r + dr) * 4 + _c + dc),
+                (1 << ((_r + dr) * 4 + _c + dc)) - 1)
                for dr, dc in ((-1, 0), (1, 0), (0, -1), (0, 1))
                if 0 <= _r + dr < 4 and 0 <= _c + dc < 4])
+# PAIR[t] = index of (group of t in partition A, group in partition B)
+PAIR = [0, 0, 1, 1, 2, 0, 0, 2, 2, 3, 5, 4, 4, 3, 5, 5]
+# DMD[(t << 8) | (nb << 4) | blank] = Manhattan change when tile t
+# slides from nb into blank.
+DMD = [0] * 4096
+for _t in range(1, 16):
+    for _nb in range(16):
+        for _b in range(16):
+            DMD[(_t << 8) | (_nb << 4) | _b] = MD[_t][_b] - MD[_t][_nb]
 PARTS = ([(1, 5, 6, 9, 13), (2, 3, 4, 7, 8), (10, 11, 12, 14, 15)],
          [(1, 2, 3, 5, 6), (4, 7, 8, 11, 12), (9, 10, 13, 14, 15)])
 BUCKETS = [[] for _ in range(192 * 128)]
@@ -4818,11 +4829,11 @@ def solve(board):
         ma0 = mpa & 65535; ma1 = (mpa >> 16) & 65535; ma2 = mpa >> 32
         rb0 = rpb & 1048575; rb1 = (rpb >> 20) & 1048575; rb2 = rpb >> 40
         mb0 = mpb & 65535; mb1 = (mpb >> 16) & 65535; mb2 = mpb >> 32
-        for nb in NB[blank]:
+        for nb, sh, low in NB[blank]:
             if nb == prev:
                 continue
-            t = (bint >> (4 * nb)) & 15
-            child = bint ^ (t << (4 * nb)) ^ (t << (4 * blank))
+            t = (bint >> sh) & 15
+            child = bint ^ (t << sh) ^ (t << (4 * blank))
             if best_get(child, 999) <= ng:
                 continue
             if child == GOAL:
@@ -4830,9 +4841,9 @@ def solve(board):
                     BUCKETS[k].clear()
                 return ng
             cpos = pos ^ (nb << (4 * t)) ^ (blank << (4 * t))
-            low = (1 << nb) - 1
-            cmd = md + MD[t][blank] - MD[t][nb]
-            if t == 1:
+            cmd = md + DMD[(t << 8) | (nb << 4) | blank]
+            pair = PAIR[t]
+            if pair == 0:
                 p0=(cpos>>4)&15; p1=(cpos>>20)&15; p2=(cpos>>24)&15; p3=(cpos>>36)&15; p4=(cpos>>52)&15;
                 nr=(((p0*15+(p1-(p0<p1)))*14+(p2-(p0<p2)-(p1<p2)))*13+(p3-(p0<p3)-(p1<p3)-(p2<p3)))*12+(p4-(p0<p4)-(p1<p4)-(p2<p4)-(p3<p4))
                 nm=ma0^(1<<nb)^(1<<blank)
@@ -4843,7 +4854,7 @@ def solve(board):
                 nm=mb0^(1<<nb)^(1<<blank)
                 db=T3[nr*11+(nb-(nm&low).bit_count())]+T4[rb1*11+(nb-(mb1&low).bit_count())]+T5[rb2*11+(nb-(mb2&low).bit_count())]
                 crpb=nr|rb1<<20|rb2<<40;cmpb=nm|mb1<<16|mb2<<32
-            elif t == 2:
+            elif pair == 1:
                 p0=(cpos>>8)&15; p1=(cpos>>12)&15; p2=(cpos>>16)&15; p3=(cpos>>28)&15; p4=(cpos>>32)&15;
                 nr=(((p0*15+(p1-(p0<p1)))*14+(p2-(p0<p2)-(p1<p2)))*13+(p3-(p0<p3)-(p1<p3)-(p2<p3)))*12+(p4-(p0<p4)-(p1<p4)-(p2<p4)-(p3<p4))
                 nm=ma1^(1<<nb)^(1<<blank)
@@ -4854,18 +4865,7 @@ def solve(board):
                 nm=mb0^(1<<nb)^(1<<blank)
                 db=T3[nr*11+(nb-(nm&low).bit_count())]+T4[rb1*11+(nb-(mb1&low).bit_count())]+T5[rb2*11+(nb-(mb2&low).bit_count())]
                 crpb=nr|rb1<<20|rb2<<40;cmpb=nm|mb1<<16|mb2<<32
-            elif t == 3:
-                p0=(cpos>>8)&15; p1=(cpos>>12)&15; p2=(cpos>>16)&15; p3=(cpos>>28)&15; p4=(cpos>>32)&15;
-                nr=(((p0*15+(p1-(p0<p1)))*14+(p2-(p0<p2)-(p1<p2)))*13+(p3-(p0<p3)-(p1<p3)-(p2<p3)))*12+(p4-(p0<p4)-(p1<p4)-(p2<p4)-(p3<p4))
-                nm=ma1^(1<<nb)^(1<<blank)
-                da=T0[ra0*11+(nb-(ma0&low).bit_count())]+T1[nr*11+(nb-(nm&low).bit_count())]+T2[ra2*11+(nb-(ma2&low).bit_count())]
-                crpa=ra0|nr<<20|ra2<<40;cmpa=ma0|nm<<16|ma2<<32
-                p0=(cpos>>4)&15; p1=(cpos>>8)&15; p2=(cpos>>12)&15; p3=(cpos>>20)&15; p4=(cpos>>24)&15;
-                nr=(((p0*15+(p1-(p0<p1)))*14+(p2-(p0<p2)-(p1<p2)))*13+(p3-(p0<p3)-(p1<p3)-(p2<p3)))*12+(p4-(p0<p4)-(p1<p4)-(p2<p4)-(p3<p4))
-                nm=mb0^(1<<nb)^(1<<blank)
-                db=T3[nr*11+(nb-(nm&low).bit_count())]+T4[rb1*11+(nb-(mb1&low).bit_count())]+T5[rb2*11+(nb-(mb2&low).bit_count())]
-                crpb=nr|rb1<<20|rb2<<40;cmpb=nm|mb1<<16|mb2<<32
-            elif t == 4:
+            elif pair == 2:
                 p0=(cpos>>8)&15; p1=(cpos>>12)&15; p2=(cpos>>16)&15; p3=(cpos>>28)&15; p4=(cpos>>32)&15;
                 nr=(((p0*15+(p1-(p0<p1)))*14+(p2-(p0<p2)-(p1<p2)))*13+(p3-(p0<p3)-(p1<p3)-(p2<p3)))*12+(p4-(p0<p4)-(p1<p4)-(p2<p4)-(p3<p4))
                 nm=ma1^(1<<nb)^(1<<blank)
@@ -4876,51 +4876,7 @@ def solve(board):
                 nm=mb1^(1<<nb)^(1<<blank)
                 db=T3[rb0*11+(nb-(mb0&low).bit_count())]+T4[nr*11+(nb-(nm&low).bit_count())]+T5[rb2*11+(nb-(mb2&low).bit_count())]
                 crpb=rb0|nr<<20|rb2<<40;cmpb=mb0|nm<<16|mb2<<32
-            elif t == 5:
-                p0=(cpos>>4)&15; p1=(cpos>>20)&15; p2=(cpos>>24)&15; p3=(cpos>>36)&15; p4=(cpos>>52)&15;
-                nr=(((p0*15+(p1-(p0<p1)))*14+(p2-(p0<p2)-(p1<p2)))*13+(p3-(p0<p3)-(p1<p3)-(p2<p3)))*12+(p4-(p0<p4)-(p1<p4)-(p2<p4)-(p3<p4))
-                nm=ma0^(1<<nb)^(1<<blank)
-                da=T0[nr*11+(nb-(nm&low).bit_count())]+T1[ra1*11+(nb-(ma1&low).bit_count())]+T2[ra2*11+(nb-(ma2&low).bit_count())]
-                crpa=nr|ra1<<20|ra2<<40;cmpa=nm|ma1<<16|ma2<<32
-                p0=(cpos>>4)&15; p1=(cpos>>8)&15; p2=(cpos>>12)&15; p3=(cpos>>20)&15; p4=(cpos>>24)&15;
-                nr=(((p0*15+(p1-(p0<p1)))*14+(p2-(p0<p2)-(p1<p2)))*13+(p3-(p0<p3)-(p1<p3)-(p2<p3)))*12+(p4-(p0<p4)-(p1<p4)-(p2<p4)-(p3<p4))
-                nm=mb0^(1<<nb)^(1<<blank)
-                db=T3[nr*11+(nb-(nm&low).bit_count())]+T4[rb1*11+(nb-(mb1&low).bit_count())]+T5[rb2*11+(nb-(mb2&low).bit_count())]
-                crpb=nr|rb1<<20|rb2<<40;cmpb=nm|mb1<<16|mb2<<32
-            elif t == 6:
-                p0=(cpos>>4)&15; p1=(cpos>>20)&15; p2=(cpos>>24)&15; p3=(cpos>>36)&15; p4=(cpos>>52)&15;
-                nr=(((p0*15+(p1-(p0<p1)))*14+(p2-(p0<p2)-(p1<p2)))*13+(p3-(p0<p3)-(p1<p3)-(p2<p3)))*12+(p4-(p0<p4)-(p1<p4)-(p2<p4)-(p3<p4))
-                nm=ma0^(1<<nb)^(1<<blank)
-                da=T0[nr*11+(nb-(nm&low).bit_count())]+T1[ra1*11+(nb-(ma1&low).bit_count())]+T2[ra2*11+(nb-(ma2&low).bit_count())]
-                crpa=nr|ra1<<20|ra2<<40;cmpa=nm|ma1<<16|ma2<<32
-                p0=(cpos>>4)&15; p1=(cpos>>8)&15; p2=(cpos>>12)&15; p3=(cpos>>20)&15; p4=(cpos>>24)&15;
-                nr=(((p0*15+(p1-(p0<p1)))*14+(p2-(p0<p2)-(p1<p2)))*13+(p3-(p0<p3)-(p1<p3)-(p2<p3)))*12+(p4-(p0<p4)-(p1<p4)-(p2<p4)-(p3<p4))
-                nm=mb0^(1<<nb)^(1<<blank)
-                db=T3[nr*11+(nb-(nm&low).bit_count())]+T4[rb1*11+(nb-(mb1&low).bit_count())]+T5[rb2*11+(nb-(mb2&low).bit_count())]
-                crpb=nr|rb1<<20|rb2<<40;cmpb=nm|mb1<<16|mb2<<32
-            elif t == 7:
-                p0=(cpos>>8)&15; p1=(cpos>>12)&15; p2=(cpos>>16)&15; p3=(cpos>>28)&15; p4=(cpos>>32)&15;
-                nr=(((p0*15+(p1-(p0<p1)))*14+(p2-(p0<p2)-(p1<p2)))*13+(p3-(p0<p3)-(p1<p3)-(p2<p3)))*12+(p4-(p0<p4)-(p1<p4)-(p2<p4)-(p3<p4))
-                nm=ma1^(1<<nb)^(1<<blank)
-                da=T0[ra0*11+(nb-(ma0&low).bit_count())]+T1[nr*11+(nb-(nm&low).bit_count())]+T2[ra2*11+(nb-(ma2&low).bit_count())]
-                crpa=ra0|nr<<20|ra2<<40;cmpa=ma0|nm<<16|ma2<<32
-                p0=(cpos>>16)&15; p1=(cpos>>28)&15; p2=(cpos>>32)&15; p3=(cpos>>44)&15; p4=(cpos>>48)&15;
-                nr=(((p0*15+(p1-(p0<p1)))*14+(p2-(p0<p2)-(p1<p2)))*13+(p3-(p0<p3)-(p1<p3)-(p2<p3)))*12+(p4-(p0<p4)-(p1<p4)-(p2<p4)-(p3<p4))
-                nm=mb1^(1<<nb)^(1<<blank)
-                db=T3[rb0*11+(nb-(mb0&low).bit_count())]+T4[nr*11+(nb-(nm&low).bit_count())]+T5[rb2*11+(nb-(mb2&low).bit_count())]
-                crpb=rb0|nr<<20|rb2<<40;cmpb=mb0|nm<<16|mb2<<32
-            elif t == 8:
-                p0=(cpos>>8)&15; p1=(cpos>>12)&15; p2=(cpos>>16)&15; p3=(cpos>>28)&15; p4=(cpos>>32)&15;
-                nr=(((p0*15+(p1-(p0<p1)))*14+(p2-(p0<p2)-(p1<p2)))*13+(p3-(p0<p3)-(p1<p3)-(p2<p3)))*12+(p4-(p0<p4)-(p1<p4)-(p2<p4)-(p3<p4))
-                nm=ma1^(1<<nb)^(1<<blank)
-                da=T0[ra0*11+(nb-(ma0&low).bit_count())]+T1[nr*11+(nb-(nm&low).bit_count())]+T2[ra2*11+(nb-(ma2&low).bit_count())]
-                crpa=ra0|nr<<20|ra2<<40;cmpa=ma0|nm<<16|ma2<<32
-                p0=(cpos>>16)&15; p1=(cpos>>28)&15; p2=(cpos>>32)&15; p3=(cpos>>44)&15; p4=(cpos>>48)&15;
-                nr=(((p0*15+(p1-(p0<p1)))*14+(p2-(p0<p2)-(p1<p2)))*13+(p3-(p0<p3)-(p1<p3)-(p2<p3)))*12+(p4-(p0<p4)-(p1<p4)-(p2<p4)-(p3<p4))
-                nm=mb1^(1<<nb)^(1<<blank)
-                db=T3[rb0*11+(nb-(mb0&low).bit_count())]+T4[nr*11+(nb-(nm&low).bit_count())]+T5[rb2*11+(nb-(mb2&low).bit_count())]
-                crpb=rb0|nr<<20|rb2<<40;cmpb=mb0|nm<<16|mb2<<32
-            elif t == 9:
+            elif pair == 3:
                 p0=(cpos>>4)&15; p1=(cpos>>20)&15; p2=(cpos>>24)&15; p3=(cpos>>36)&15; p4=(cpos>>52)&15;
                 nr=(((p0*15+(p1-(p0<p1)))*14+(p2-(p0<p2)-(p1<p2)))*13+(p3-(p0<p3)-(p1<p3)-(p2<p3)))*12+(p4-(p0<p4)-(p1<p4)-(p2<p4)-(p3<p4))
                 nm=ma0^(1<<nb)^(1<<blank)
@@ -4931,18 +4887,7 @@ def solve(board):
                 nm=mb2^(1<<nb)^(1<<blank)
                 db=T3[rb0*11+(nb-(mb0&low).bit_count())]+T4[rb1*11+(nb-(mb1&low).bit_count())]+T5[nr*11+(nb-(nm&low).bit_count())]
                 crpb=rb0|rb1<<20|nr<<40;cmpb=mb0|mb1<<16|nm<<32
-            elif t == 10:
-                p0=(cpos>>40)&15; p1=(cpos>>44)&15; p2=(cpos>>48)&15; p3=(cpos>>56)&15; p4=(cpos>>60)&15;
-                nr=(((p0*15+(p1-(p0<p1)))*14+(p2-(p0<p2)-(p1<p2)))*13+(p3-(p0<p3)-(p1<p3)-(p2<p3)))*12+(p4-(p0<p4)-(p1<p4)-(p2<p4)-(p3<p4))
-                nm=ma2^(1<<nb)^(1<<blank)
-                da=T0[ra0*11+(nb-(ma0&low).bit_count())]+T1[ra1*11+(nb-(ma1&low).bit_count())]+T2[nr*11+(nb-(nm&low).bit_count())]
-                crpa=ra0|ra1<<20|nr<<40;cmpa=ma0|ma1<<16|nm<<32
-                p0=(cpos>>36)&15; p1=(cpos>>40)&15; p2=(cpos>>52)&15; p3=(cpos>>56)&15; p4=(cpos>>60)&15;
-                nr=(((p0*15+(p1-(p0<p1)))*14+(p2-(p0<p2)-(p1<p2)))*13+(p3-(p0<p3)-(p1<p3)-(p2<p3)))*12+(p4-(p0<p4)-(p1<p4)-(p2<p4)-(p3<p4))
-                nm=mb2^(1<<nb)^(1<<blank)
-                db=T3[rb0*11+(nb-(mb0&low).bit_count())]+T4[rb1*11+(nb-(mb1&low).bit_count())]+T5[nr*11+(nb-(nm&low).bit_count())]
-                crpb=rb0|rb1<<20|nr<<40;cmpb=mb0|mb1<<16|nm<<32
-            elif t == 11:
+            elif pair == 4:
                 p0=(cpos>>40)&15; p1=(cpos>>44)&15; p2=(cpos>>48)&15; p3=(cpos>>56)&15; p4=(cpos>>60)&15;
                 nr=(((p0*15+(p1-(p0<p1)))*14+(p2-(p0<p2)-(p1<p2)))*13+(p3-(p0<p3)-(p1<p3)-(p2<p3)))*12+(p4-(p0<p4)-(p1<p4)-(p2<p4)-(p3<p4))
                 nm=ma2^(1<<nb)^(1<<blank)
@@ -4953,40 +4898,7 @@ def solve(board):
                 nm=mb1^(1<<nb)^(1<<blank)
                 db=T3[rb0*11+(nb-(mb0&low).bit_count())]+T4[nr*11+(nb-(nm&low).bit_count())]+T5[rb2*11+(nb-(mb2&low).bit_count())]
                 crpb=rb0|nr<<20|rb2<<40;cmpb=mb0|nm<<16|mb2<<32
-            elif t == 12:
-                p0=(cpos>>40)&15; p1=(cpos>>44)&15; p2=(cpos>>48)&15; p3=(cpos>>56)&15; p4=(cpos>>60)&15;
-                nr=(((p0*15+(p1-(p0<p1)))*14+(p2-(p0<p2)-(p1<p2)))*13+(p3-(p0<p3)-(p1<p3)-(p2<p3)))*12+(p4-(p0<p4)-(p1<p4)-(p2<p4)-(p3<p4))
-                nm=ma2^(1<<nb)^(1<<blank)
-                da=T0[ra0*11+(nb-(ma0&low).bit_count())]+T1[ra1*11+(nb-(ma1&low).bit_count())]+T2[nr*11+(nb-(nm&low).bit_count())]
-                crpa=ra0|ra1<<20|nr<<40;cmpa=ma0|ma1<<16|nm<<32
-                p0=(cpos>>16)&15; p1=(cpos>>28)&15; p2=(cpos>>32)&15; p3=(cpos>>44)&15; p4=(cpos>>48)&15;
-                nr=(((p0*15+(p1-(p0<p1)))*14+(p2-(p0<p2)-(p1<p2)))*13+(p3-(p0<p3)-(p1<p3)-(p2<p3)))*12+(p4-(p0<p4)-(p1<p4)-(p2<p4)-(p3<p4))
-                nm=mb1^(1<<nb)^(1<<blank)
-                db=T3[rb0*11+(nb-(mb0&low).bit_count())]+T4[nr*11+(nb-(nm&low).bit_count())]+T5[rb2*11+(nb-(mb2&low).bit_count())]
-                crpb=rb0|nr<<20|rb2<<40;cmpb=mb0|nm<<16|mb2<<32
-            elif t == 13:
-                p0=(cpos>>4)&15; p1=(cpos>>20)&15; p2=(cpos>>24)&15; p3=(cpos>>36)&15; p4=(cpos>>52)&15;
-                nr=(((p0*15+(p1-(p0<p1)))*14+(p2-(p0<p2)-(p1<p2)))*13+(p3-(p0<p3)-(p1<p3)-(p2<p3)))*12+(p4-(p0<p4)-(p1<p4)-(p2<p4)-(p3<p4))
-                nm=ma0^(1<<nb)^(1<<blank)
-                da=T0[nr*11+(nb-(nm&low).bit_count())]+T1[ra1*11+(nb-(ma1&low).bit_count())]+T2[ra2*11+(nb-(ma2&low).bit_count())]
-                crpa=nr|ra1<<20|ra2<<40;cmpa=nm|ma1<<16|ma2<<32
-                p0=(cpos>>36)&15; p1=(cpos>>40)&15; p2=(cpos>>52)&15; p3=(cpos>>56)&15; p4=(cpos>>60)&15;
-                nr=(((p0*15+(p1-(p0<p1)))*14+(p2-(p0<p2)-(p1<p2)))*13+(p3-(p0<p3)-(p1<p3)-(p2<p3)))*12+(p4-(p0<p4)-(p1<p4)-(p2<p4)-(p3<p4))
-                nm=mb2^(1<<nb)^(1<<blank)
-                db=T3[rb0*11+(nb-(mb0&low).bit_count())]+T4[rb1*11+(nb-(mb1&low).bit_count())]+T5[nr*11+(nb-(nm&low).bit_count())]
-                crpb=rb0|rb1<<20|nr<<40;cmpb=mb0|mb1<<16|nm<<32
-            elif t == 14:
-                p0=(cpos>>40)&15; p1=(cpos>>44)&15; p2=(cpos>>48)&15; p3=(cpos>>56)&15; p4=(cpos>>60)&15;
-                nr=(((p0*15+(p1-(p0<p1)))*14+(p2-(p0<p2)-(p1<p2)))*13+(p3-(p0<p3)-(p1<p3)-(p2<p3)))*12+(p4-(p0<p4)-(p1<p4)-(p2<p4)-(p3<p4))
-                nm=ma2^(1<<nb)^(1<<blank)
-                da=T0[ra0*11+(nb-(ma0&low).bit_count())]+T1[ra1*11+(nb-(ma1&low).bit_count())]+T2[nr*11+(nb-(nm&low).bit_count())]
-                crpa=ra0|ra1<<20|nr<<40;cmpa=ma0|ma1<<16|nm<<32
-                p0=(cpos>>36)&15; p1=(cpos>>40)&15; p2=(cpos>>52)&15; p3=(cpos>>56)&15; p4=(cpos>>60)&15;
-                nr=(((p0*15+(p1-(p0<p1)))*14+(p2-(p0<p2)-(p1<p2)))*13+(p3-(p0<p3)-(p1<p3)-(p2<p3)))*12+(p4-(p0<p4)-(p1<p4)-(p2<p4)-(p3<p4))
-                nm=mb2^(1<<nb)^(1<<blank)
-                db=T3[rb0*11+(nb-(mb0&low).bit_count())]+T4[rb1*11+(nb-(mb1&low).bit_count())]+T5[nr*11+(nb-(nm&low).bit_count())]
-                crpb=rb0|rb1<<20|nr<<40;cmpb=mb0|mb1<<16|nm<<32
-            elif t == 15:
+            elif pair == 5:
                 p0=(cpos>>40)&15; p1=(cpos>>44)&15; p2=(cpos>>48)&15; p3=(cpos>>56)&15; p4=(cpos>>60)&15;
                 nr=(((p0*15+(p1-(p0<p1)))*14+(p2-(p0<p2)-(p1<p2)))*13+(p3-(p0<p3)-(p1<p3)-(p2<p3)))*12+(p4-(p0<p4)-(p1<p4)-(p2<p4)-(p3<p4))
                 nm=ma2^(1<<nb)^(1<<blank)
